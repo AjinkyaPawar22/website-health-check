@@ -240,3 +240,48 @@ form { margin-top: 34px; }
   form { margin-top: 28px; }
   .url-input { font-size: clamp(26px, 8vw, 36px); }
 }
+
+/* Mobile polish */
+html, body { overflow-x: hidden; }
+@media (max-width: 640px) {
+  main { padding: 14px 16px calc(44px + env(safe-area-inset-bottom)); }
+  .topbar { margin: 0 -4px; padding: 10px 4px; }
+  .brand { font-size: 16px; }
+  .lang-switch a { min-height: 40px; display: inline-flex; align-items: center; padding: 8px 11px; }
+  .layout { padding-top: 24px; gap: 28px; }
+  .eyebrow { font-size: 11px; }
+  h1 { margin: 14px 0 16px; font-size: clamp(36px, 10.5vw, 48px); }
+  .subtitle { font-size: 15px; line-height: 1.55; }
+  form { margin-top: 26px; }
+  .url-input { padding: 16px; border: 1px solid #333; border-radius: 16px;
+    background: rgba(23,23,23,.78); font-size: 24px; }
+  .url-input:focus { border-color: #fafafa; transform: none; }
+  .form-row { padding: 15px 0; gap: 6px; }
+  .form-row label { font-size: 13px; }
+  .form-row p { font-size: 13px; }
+  .example-row { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .example-row::-webkit-scrollbar { display: none; }
+  .example-chip { flex: 0 0 auto; min-height: 40px; }
+  #check-button { min-height: 58px; margin-top: 22px; border-radius: 16px; font-size: 18px; }
+  .trust-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; font-size: 12px; }
+  .visual { border-radius: 22px; }
+  .ring-wrap { width: min(238px, 68vw); }
+  .ring-centre strong { font-size: 76px; }
+  .score-legend span { padding: 6px 8px; font-size: 11px; }
+  .result { margin-top: 48px; }
+  .checks-title { font-size: 26px; }
+  .summary-card { padding: 18px; border-radius: 18px; }
+  .result-actions { display: grid; grid-template-columns: 1fr; }
+  .ghost-button { width: 100%; min-height: 48px; }
+  .check, .status-row { grid-template-columns: 1fr; gap: 10px; padding: 18px 12px; }
+  .pass, .fail { justify-self: start; }
+  .guide-row { padding: 10px 0; }
+  .scan-card { padding: 28px 22px; border-radius: 22px; }
+  footer { margin-top: 44px; }
+}
+@media (max-width: 380px) {
+  .brand span { display: none; }
+  .trust-row { grid-template-columns: 1fr; }
+  .ring-wrap { width: min(218px, 66vw); }
+}
