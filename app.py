@@ -52,6 +52,8 @@ TEXT = {
         "your_score": "Your score",
         "score_caption": "Website, TLS, and email checks. One clear score.",
         "checking": "Checking...",
+        "fix_guide": "How to fix",
+        "test_first": "Test on a staging site first. Back up before changing server settings.",
     },
     "ja": {
         "title": "ウェブサイト セキュリティ健康診断",
@@ -84,6 +86,8 @@ TEXT = {
         "your_score": "あなたのスコア",
         "score_caption": "ウェブサイト、TLS、メールチェック。わかりやすいスコア。",
         "checking": "確認中...",
+        "fix_guide": "直し方",
+        "test_first": "まずテスト環境で確認してください。サーバー設定を変える前にバックアップしてください。",
     },
 }
 
@@ -114,6 +118,108 @@ CHECKS = [
      "Set Secure, HttpOnly, and SameSite on session cookies.",
      "セッションCookieにSecure、HttpOnly、SameSiteを設定してください。"),
 ]
+
+
+FIX_GUIDES = {
+    "HTTPS is used": [
+        ("Cloudflare", "SSL/TLS > Overview: choose Full (Strict). SSL/TLS > Edge Certificates: turn on Always Use HTTPS."),
+        ("WordPress", "Settings > General: use https:// in both URL fields. Then force HTTPS in your hosting panel."),
+        ("Nginx", "return 301 https://$host$request_uri;"),
+        ("Apache", "RewriteEngine On\nRewriteCond %{HTTPS} off\nRewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]"),
+    ],
+    "HSTS header": [
+        ("Cloudflare", "SSL/TLS > Edge Certificates > HTTP Strict Transport Security (HSTS): turn it on."),
+        ("WordPress", "Use a security-headers plugin, or add the Nginx/Apache rule below in your hosting panel."),
+        ("Nginx", 'add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;'),
+        ("Apache", 'Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"'),
+    ],
+    "Content Security Policy": [
+        ("Cloudflare", "Rules > Transform Rules > Modify Response Header: add Content-Security-Policy. Start with Report-Only mode and test."),
+        ("WordPress", "Use a CSP/security-headers plugin. Start with Content-Security-Policy-Report-Only, check the site, then enforce."),
+        ("Nginx", "add_header Content-Security-Policy \"default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'\" always;"),
+        ("Apache", "Header always set Content-Security-Policy \"default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'\""),
+    ],
+    "Clickjacking protection": [
+        ("Cloudflare", "Rules > Transform Rules > Modify Response Header: add X-Frame-Options: SAMEORIGIN."),
+        ("WordPress", "Use a security-headers plugin and enable X-Frame-Options: SAMEORIGIN."),
+        ("Nginx", 'add_header X-Frame-Options "SAMEORIGIN" always;'),
+        ("Apache", 'Header always set X-Frame-Options "SAMEORIGIN"'),
+    ],
+    "MIME sniffing protection": [
+        ("Cloudflare", "Rules > Transform Rules > Modify Response Header: add X-Content-Type-Options: nosniff."),
+        ("WordPress", "Use a security-headers plugin and enable X-Content-Type-Options: nosniff."),
+        ("Nginx", 'add_header X-Content-Type-Options "nosniff" always;'),
+        ("Apache", 'Header always set X-Content-Type-Options "nosniff"'),
+    ],
+    "Referrer Policy": [
+        ("Cloudflare", "Rules > Transform Rules > Modify Response Header: add Referrer-Policy: strict-origin-when-cross-origin."),
+        ("WordPress", "Use a security-headers plugin and set Referrer-Policy to strict-origin-when-cross-origin."),
+        ("Nginx", 'add_header Referrer-Policy "strict-origin-when-cross-origin" always;'),
+        ("Apache", 'Header always set Referrer-Policy "strict-origin-when-cross-origin"'),
+    ],
+    "Permissions Policy": [
+        ("Cloudflare", "Rules > Transform Rules > Modify Response Header: add Permissions-Policy: camera=(), microphone=(), geolocation=()."),
+        ("WordPress", "Use a security-headers plugin and set Permissions-Policy to camera=(), microphone=(), geolocation=()."),
+        ("Nginx", 'add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;'),
+        ("Apache", 'Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"'),
+    ],
+    "Secure cookie flags": [
+        ("Cloudflare", "Cookies are set by your app/server, not Cloudflare. Fix the app cookie settings below."),
+        ("WordPress", "Force HTTPS, then use a security plugin or hosting setting to set Secure, HttpOnly, and SameSite=Lax on session cookies."),
+        ("Nginx", "proxy_cookie_flags ~ secure httponly samesite=lax;"),
+        ("Apache", "Header edit Set-Cookie ^(.*)$ $1;HttpOnly;Secure;SameSite=Lax"),
+    ],
+}
+
+
+def fix_guide_html(check_name, lang):
+    """Return expandable platform fix guidance for a failed check."""
+    guides = FIX_GUIDES.get(check_name, [])
+    if not guides:
+        return ""
+    text = TEXT[lang]
+    rows = "".join(
+        f"<div class='guide-row'><strong>{html.escape(platform)}</strong>"
+        f"<code>{html.escape(guide)}</code></div>"
+        for platform, guide in guides
+    )
+    return (
+        f"<details class='fix-guide'><summary>{html.escape(text['fix_guide'])}</summary>"
+        f"<p class='fix'>{html.escape(text['test_first'])}</p>{rows}</details>"
+    )
+
+
+EMAIL_FIX_GUIDES = {
+    "spf": [
+        ("Cloudflare DNS", "DNS > Records > Add record: Type TXT, Name @, Content: v=spf1 include:_spf.google.com ~all (Google Workspace example only)."),
+        ("Google Workspace", "Use include:_spf.google.com in your SPF TXT record. Keep only one SPF record for the domain."),
+        ("Microsoft 365", "Use include:spf.protection.outlook.com in your SPF TXT record. Keep only one SPF record for the domain."),
+        ("Other email", "Ask your email provider for its SPF include value. Do not copy another company's record."),
+    ],
+    "dmarc": [
+        ("Cloudflare DNS", "DNS > Records > Add record: Type TXT, Name _dmarc, Content: v=DMARC1; p=none; rua=mailto:dmarc@yourdomain.example"),
+        ("Start safe", "Start with p=none and read reports for 2-4 weeks."),
+        ("Then protect", "Move to p=quarantine, then p=reject when real email passes SPF/DKIM."),
+        ("Important", "Use a real mailbox you control for rua reports. Replace yourdomain.example with your domain."),
+    ],
+}
+
+
+def email_fix_guide_html(kind, lang):
+    """Return expandable DNS fix guidance for SPF or DMARC."""
+    guides = EMAIL_FIX_GUIDES.get(kind, [])
+    if not guides:
+        return ""
+    text = TEXT[lang]
+    rows = "".join(
+        f"<div class='guide-row'><strong>{html.escape(platform)}</strong>"
+        f"<code>{html.escape(guide)}</code></div>"
+        for platform, guide in guides
+    )
+    return (
+        f"<details class='fix-guide'><summary>{html.escape(text['fix_guide'])}</summary>"
+        f"<p class='fix'>{html.escape(text['test_first'])}</p>{rows}</details>"
+    )
 
 
 def is_public_host(hostname):
@@ -323,6 +429,7 @@ class Handler(BaseHTTPRequestHandler):
                     fix_html = "" if passed else (
                         f"<p class='fix'><strong>{html.escape(text['fix'])}:</strong> "
                         f"{html.escape(fix)}</p>"
+                        + fix_guide_html(check[0], lang)
                     )
                     items += (
                         f"<article class='check'><strong>{html.escape(name)}</strong>"
@@ -364,6 +471,7 @@ class Handler(BaseHTTPRequestHandler):
                 spf_fix_html = "" if spf_found else (
                     f"<p class='fix'><strong>{html.escape(text['fix'])}:</strong> "
                     f"{html.escape(text['spf_fix'])}</p>"
+                    + email_fix_guide_html("spf", lang)
                 )
                 dmarc_ok = dmarc_policy in {"quarantine", "reject"}
                 if spf_found:
@@ -383,6 +491,7 @@ class Handler(BaseHTTPRequestHandler):
                 dmarc_fix_html = "" if dmarc_ok else (
                     f"<p class='fix'><strong>{html.escape(text['fix'])}:</strong> "
                     f"{html.escape(text['dmarc_fix'])}</p>"
+                    + email_fix_guide_html("dmarc", lang)
                 )
                 email_html = (
                     f"<div class='status-row'><strong>{html.escape(text['spf'])}</strong>"

@@ -64,3 +64,11 @@ button:hover { background: #d4d4d4; }
   .ring-wrap { width: min(300px, 78vw); }
   .form-row { grid-template-columns: 1fr; gap: 8px; }
 }
+
+.fix-guide { grid-column: 1 / -1; margin-top: 4px; }
+.fix-guide summary { cursor: pointer; color: #fafafa; font-weight: 800; padding: 8px 0; }
+.guide-row { display: grid; grid-template-columns: 130px 1fr; gap: 16px; padding: 12px 0; border-top: 1px solid #262626; }
+.guide-row strong { color: #d4d4d4; font-size: 14px; }
+.guide-row code { color: #a3a3a3; font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .guide-row { grid-template-columns: 1fr; gap: 6px; } }
