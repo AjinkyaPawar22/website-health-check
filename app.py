@@ -8,6 +8,9 @@ Only safe, public checks are done. This is not a full VAPT scanner.
 
 import html
 import json
+import os
+import time
+from collections import defaultdict, deque
 import ipaddress
 import socket
 import ssl
@@ -15,10 +18,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
+RATE_LIMIT = 10
+RATE_WINDOW_SECONDS = 60
+REQUEST_TIMES = defaultdict(deque)
 import urllib.error
 import urllib.parse
 import urllib.request
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TEXT = {
     "en": {
@@ -387,6 +393,24 @@ def render(lang, url="", result_html="", error="", score=None):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def send_security_headers(self):
+        self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+
+    def rate_limited(self):
+        now = time.time()
+        times = REQUEST_TIMES[self.client_address[0]]
+        while times and times[0] < now - RATE_WINDOW_SECONDS:
+            times.popleft()
+        if len(times) >= RATE_LIMIT:
+            return True
+        times.append(now)
+        return False
+
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
         if path.startswith("/static/"):
@@ -396,6 +420,7 @@ class Handler(BaseHTTPRequestHandler):
                 body = static_file.read_bytes()
                 content_type = "text/css" if filename.endswith(".css") else "text/javascript"
                 self.send_response(200)
+                self.send_security_headers()
                 self.send_header("Content-Type", f"{content_type}; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -408,6 +433,15 @@ class Handler(BaseHTTPRequestHandler):
         if lang not in TEXT:
             lang = "en"
         url = query.get("url", [""])[0].strip()
+        if url and self.rate_limited():
+            body = b"Too many checks. Please wait one minute."
+            self.send_response(429)
+            self.send_security_headers()
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         result_html = ""
         error = ""
         score = None
@@ -517,6 +551,7 @@ class Handler(BaseHTTPRequestHandler):
 
         page = render(lang, url, result_html, error, score).encode("utf-8")
         self.send_response(200)
+        self.send_security_headers()
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(page)))
         self.end_headers()
@@ -526,7 +561,12 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+# Vercel Python runtime entrypoint alias.
+handler = Handler
+
 if __name__ == "__main__":
-    print("Open http://127.0.0.1:8000")
+    port = int(os.environ.get("PORT", "8000"))
+    host = "0.0.0.0" if "PORT" in os.environ else "127.0.0.1"
+    print(f"Open http://{host}:{port}")
     print("Press Ctrl+C to stop.")
-    HTTPServer(("127.0.0.1", 8000), Handler).serve_forever()
+    ThreadingHTTPServer((host, port), Handler).serve_forever()
