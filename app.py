@@ -59,6 +59,36 @@ TEXT = {
         "score_caption": "Website, TLS, and email checks. One clear score.",
         "checking": "Checking...",
         "fix_guide": "How to fix",
+        "passed_count": "passed",
+        "needs_fix_count": "need fixes",
+        "top_fixes": "Fix these first",
+        "all_passed": "All basic checks passed. Keep monitoring TLS and email settings.",
+        "copy_result": "Copy result link",
+        "copied": "Copied",
+        "print_result": "Print / Save PDF",
+        "try_example": "Try an example",
+        "trust_checks": "11 public checks",
+        "trust_time": "About 10 seconds",
+        "footer": "Basic public-settings check only. Not a full VAPT scan.",
+        "verdict_a": "Excellent. Your website is wearing strong armour.",
+        "verdict_b": "Good shape. A few loose straps to tighten.",
+        "verdict_c": "Getting there. Fix the top items and level up.",
+        "verdict_d": "Needs care. Start with the basics below.",
+        "verdict_f": "Do not panic. Fix one item at a time.",
+        "rank": "Security rank",
+        "rank_a": "Shield Master",
+        "rank_b": "Guardian",
+        "rank_c": "Defender",
+        "rank_d": "Trainee",
+        "rank_f": "Rookie",
+        "badges": "Badges earned",
+        "badge_https": "HTTPS Hero",
+        "badge_headers": "Header Master",
+        "badge_cookies": "Cookie Guard",
+        "badge_tls": "TLS Timer",
+        "badge_email": "Email Shield",
+        "scan_steps": "Waking the shield|Checking HTTPS|Reading headers|Testing cookies|Checking TLS|Checking email DNS|Making your score",
+        "meta_description": "Free English and Japanese website security health check for small businesses: HTTPS, headers, cookies, TLS, SPF and DMARC with simple fix guides.",
         "test_first": "Test on a staging site first. Back up before changing server settings.",
     },
     "ja": {
@@ -93,6 +123,36 @@ TEXT = {
         "score_caption": "ウェブサイト、TLS、メールチェック。わかりやすいスコア。",
         "checking": "確認中...",
         "fix_guide": "直し方",
+        "passed_count": "合格",
+        "needs_fix_count": "要改善",
+        "top_fixes": "まず直す項目",
+        "all_passed": "基本チェックはすべて合格です。TLSとメール設定を継続して確認してください。",
+        "copy_result": "結果リンクをコピー",
+        "copied": "コピーしました",
+        "print_result": "印刷 / PDF保存",
+        "try_example": "例を試す",
+        "trust_checks": "公開設定11項目",
+        "trust_time": "約10秒",
+        "footer": "公開設定の基本チェックです。完全な脆弱性診断ではありません。",
+        "verdict_a": "すばらしいです。ウェブサイトは強いよろいを着ています。",
+        "verdict_b": "良い状態です。少しだけ直す場所があります。",
+        "verdict_c": "もう少しです。上の項目を直してレベルアップしましょう。",
+        "verdict_d": "注意が必要です。まず基本から直しましょう。",
+        "verdict_f": "あわてないでください。1つずつ直しましょう。",
+        "rank": "セキュリティランク",
+        "rank_a": "シールドマスター",
+        "rank_b": "ガーディアン",
+        "rank_c": "ディフェンダー",
+        "rank_d": "トレーニー",
+        "rank_f": "ルーキー",
+        "badges": "獲得バッジ",
+        "badge_https": "HTTPSヒーロー",
+        "badge_headers": "ヘッダーマスター",
+        "badge_cookies": "Cookieガード",
+        "badge_tls": "TLSタイマー",
+        "badge_email": "メールシールド",
+        "scan_steps": "シールドを起こしています|HTTPSを確認中|ヘッダーを読んでいます|Cookieを確認中|TLSを確認中|メールDNSを確認中|スコアを作っています",
+        "meta_description": "小さな会社のための英語・日本語ウェブサイト セキュリティ健康診断。HTTPS、ヘッダー、Cookie、TLS、SPF、DMARCとわかりやすい直し方。",
         "test_first": "まずテスト環境で確認してください。サーバー設定を変える前にバックアップしてください。",
     },
 }
@@ -385,6 +445,13 @@ def render(lang, url="", result_html="", error="", score=None):
         "SCORE_VALUE": "—" if score is None else str(score),
         "SCORE_PERCENT": "0" if score is None else str(score),
         "GRADE_VALUE": "" if score is None else grade(score),
+        "SCORE_CLASS": "empty" if score is None else ("good" if score >= 90 else "mid" if score >= 60 else "bad"),
+        "META_DESCRIPTION": html.escape(text["meta_description"], quote=True),
+        "TRY_EXAMPLE": html.escape(text["try_example"]),
+        "TRUST_CHECKS": html.escape(text["trust_checks"]),
+        "TRUST_TIME": html.escape(text["trust_time"]),
+        "FOOTER": html.escape(text["footer"]),
+        "SCAN_STEPS": html.escape(text["scan_steps"], quote=True),
     }
     for key, value in values.items():
         template = template.replace("{{" + key + "}}", value)
@@ -535,10 +602,73 @@ class Handler(BaseHTTPRequestHandler):
                     f"<span class='{dmarc_css}'>{html.escape(dmarc_status)}</span>"
                     f"{dmarc_fix_html}</div>"
                 )
+                passed_names = [
+                    check[0] if lang == "en" else check[1]
+                    for check, passed in zip(CHECKS, results) if passed
+                ]
+                failed_names = [
+                    check[0] if lang == "en" else check[1]
+                    for check, passed in zip(CHECKS, results) if not passed
+                ]
+                if days is not None and days > 30:
+                    passed_names.append(text["tls"])
+                else:
+                    failed_names.append(text["tls"])
+                if spf_found:
+                    passed_names.append(text["spf"])
+                else:
+                    failed_names.append(text["spf"])
+                if dmarc_policy in ("quarantine", "reject"):
+                    passed_names.append(text["dmarc"])
+                else:
+                    failed_names.append(text["dmarc"])
+                top_fixes = "".join(
+                    f"<li>{html.escape(name)}</li>" for name in failed_names[:3]
+                )
+                grade_letter = grade(score)
+                verdict = text[f"verdict_{grade_letter.lower()}"]
+                rank = text[f"rank_{grade_letter.lower()}"]
+                earned_badges = []
+                if results[0]:
+                    earned_badges.append(("🛡️", text["badge_https"]))
+                if all(results[1:7]):
+                    earned_badges.append(("🧱", text["badge_headers"]))
+                if results[7]:
+                    earned_badges.append(("🍪", text["badge_cookies"]))
+                if days is not None and days > 30:
+                    earned_badges.append(("⏳", text["badge_tls"]))
+                if spf_found and dmarc_policy in ("quarantine", "reject"):
+                    earned_badges.append(("✉️", text["badge_email"]))
+                badges_html = "".join(
+                    f"<span class='badge'>{icon} {html.escape(label)}</span>"
+                    for icon, label in earned_badges
+                )
+                summary_html = f"""
+<div class="summary-card">
+  <div class="summary-chips">
+    <span class="chip chip-pass">✓ {len(passed_names)} {html.escape(text['passed_count'])}</span>
+    <span class="chip chip-fail">! {len(failed_names)} {html.escape(text['needs_fix_count'])}</span>
+  </div>
+  <div class="verdict">
+    <span class="rank-pill">🏆 {html.escape(text['rank'])}: {html.escape(rank)}</span>
+    <p>{html.escape(verdict)}</p>
+    {f"<div class='badges'><span>{html.escape(text['badges'])}</span>{badges_html}</div>" if badges_html else ""}
+  </div>
+  <div class="summary-main">
+    <strong>{html.escape(text['top_fixes'] if failed_names else text['all_passed'])}</strong>
+    {f'<ol class="top-fixes">{top_fixes}</ol>' if failed_names else ''}
+  </div>
+  <div class="result-actions">
+    <button type="button" class="ghost-button" data-copy-result data-copied="{html.escape(text['copied'], quote=True)}">{html.escape(text['copy_result'])}</button>
+    <button type="button" class="ghost-button" data-print-result>{html.escape(text['print_result'])}</button>
+  </div>
+</div>
+"""
                 result_html = f"""
-<section class="result">
+<section class="result" id="result">
 <p class="result-url">{html.escape(text['result_for'])}: {html.escape(final_url)}</p>
-<h2 class="checks-title">{html.escape(text['checks_title'])}</h2>
+<h2 class="checks-title" tabindex="-1">{html.escape(text['checks_title'])}</h2>
+{summary_html}
 {tls_html}
 {email_html}
 {items}
