@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 TEXT = {
     "en": {
         "title": "Website Security Health Check",
-        "subtitle": "A simple security check for small businesses.",
+       "subtitle": "A simple security check for small businesses, in English and Japanese.",
         "url_label": "Website URL",
         "button": "Check now",
         "note": "Only check a website you own or have permission to check. "
@@ -33,7 +33,7 @@ TEXT = {
     },
     "ja": {
         "title": "ウェブサイト セキュリティ健康診断",
-        "subtitle": "小さな会社のための、わかりやすいセキュリティチェックです。",
+        "subtitle": "小さな会社のための、英語と日本語で使える、わかりやすいセキュリティチェックです。",
         "url_label": "ウェブサイトのURL",
         "button": "今すぐチェック",
         "note": "自分が所有する、または許可があるウェブサイトだけをチェックしてください。"
