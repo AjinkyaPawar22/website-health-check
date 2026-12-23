@@ -8,6 +8,7 @@ Only safe, public checks are done. This is not a full VAPT scanner.
 
 import html
 import json
+import re
 import os
 import time
 from collections import defaultdict, deque
@@ -51,6 +52,7 @@ TEXT = {
         "dmarc": "DMARC email record",
         "dmarc_fix": "Add a DMARC TXT record at _dmarc and move to p=quarantine or p=reject.",
         "found": "found",
+        "could_not_check": "could not check",
         "not_found": "not found",
         "safe_public": "Safe public checks only",
         "no_login": "No login needed",
@@ -137,6 +139,7 @@ TEXT = {
         "dmarc": "DMARCメールレコード",
         "dmarc_fix": "_dmarcにDMARC TXTレコードを追加し、p=quarantineまたはp=rejectにしてください。",
         "found": "見つかりました",
+        "could_not_check": "確認できませんでした",
         "not_found": "見つかりません",
         "safe_public": "公開設定だけを安全に確認",
         "no_login": "ログイン不要",
@@ -401,7 +404,7 @@ def txt_records(name):
         with urllib.request.urlopen(request, timeout=6) as response:
             data = json.load(response)
     except Exception:
-        return []
+        return None
     records = []
     for answer in data.get("Answer", []):
         value = answer.get("data", "").replace('" "', "").strip('"')
@@ -410,45 +413,97 @@ def txt_records(name):
 
 
 def email_checks(hostname):
-    """Return (spf_found, dmarc_policy)."""
+    """Return (spf_status, dmarc_policy, dmarc_pct).
+
+    spf_status is pass, fail, or unknown. dmarc_policy is None when
+    missing, or unknown when DNS could not be checked.
+    """
     if not hostname:
-        return False, None
+        return "unknown", "unknown", None
     domain = hostname[4:] if hostname.startswith("www.") else hostname
-    spf_found = any(
-        record.lower().startswith("v=spf1") for record in txt_records(domain)
-    )
+    root_records = txt_records(domain)
+    if root_records is None:
+        spf_status = "unknown"
+    else:
+        spf_records = [r for r in root_records if r.lower().startswith("v=spf1")]
+        if len(spf_records) != 1:
+            spf_status = "fail"
+        else:
+            tokens = spf_records[0].lower().split()
+            spf_status = "fail" if any(t in ("+all", "?all", "all") for t in tokens) else "pass"
+    dmarc_records = txt_records(f"_dmarc.{domain}")
+    if dmarc_records is None:
+        return spf_status, "unknown", None
     policy = None
-    for record in txt_records(f"_dmarc.{domain}"):
+    pct = 100
+    for record in dmarc_records:
         if record.lower().startswith("v=dmarc1"):
             for part in record.split(";"):
                 part = part.strip()
                 if part.lower().startswith("p="):
                     policy = part[2:].strip().lower()
-    return spf_found, policy
+                elif part.lower().startswith("pct="):
+                    try:
+                        pct = int(part[4:].strip())
+                    except ValueError:
+                        pct = 100
+    return spf_status, policy, pct
 
 
 def run_checks(final_url, headers):
-    def has(name):
-        return bool(headers.get(name))
+    def value(name):
+        return headers.get(name, "") or ""
+
+    hsts = value("Strict-Transport-Security").lower()
+    hsts_match = re.search(r"max-age\s*=\s*(\d+)", hsts)
+    hsts_ok = bool(hsts_match and int(hsts_match.group(1)) >= 15552000)
+
+    csp = value("Content-Security-Policy")
+    csp_lower = csp.lower()
+    script_part = ""
+    for directive in csp_lower.split(";"):
+        directive = directive.strip()
+        if directive.startswith("script-src ") or directive.startswith("default-src "):
+            script_part += directive + ";"
+    csp_ok = bool(csp) and "'unsafe-inline'" not in script_part and "'unsafe-eval'" not in script_part and " *" not in script_part
+
+    xfo = value("X-Frame-Options").strip().upper()
+    frame_ok = xfo in ("DENY", "SAMEORIGIN") or (
+        "frame-ancestors" in csp_lower and "frame-ancestors *" not in csp_lower
+    )
+
+    referrer = value("Referrer-Policy").strip().lower()
+    referrer_ok = referrer in {
+        "no-referrer", "same-origin", "strict-origin",
+        "strict-origin-when-cross-origin", "origin-when-cross-origin",
+    }
+
+    permissions = value("Permissions-Policy").lower()
+    permissions_ok = all(
+        f"{feature}=()" in permissions.replace(" ", "")
+        for feature in ("camera", "microphone", "geolocation")
+    )
 
     cookies = headers.get_all("Set-Cookie") or []
-    cookie_ok = all(
-        "secure" in cookie.lower() and "httponly" in cookie.lower()
-        for cookie in cookies
-    )
-    csp = headers.get("Content-Security-Policy", "")
+    def cookie_ok(cookie):
+        attrs = [part.strip().lower() for part in cookie.split(";")[1:]]
+        return (
+            "secure" in attrs
+            and "httponly" in attrs
+            and any(attr.startswith("samesite=") for attr in attrs)
+        )
+    cookies_ok = all(cookie_ok(cookie) for cookie in cookies)
 
-    results = [
+    return [
         final_url.lower().startswith("https://"),
-        has("Strict-Transport-Security"),
-        bool(csp),
-        has("X-Frame-Options") or "frame-ancestors" in csp.lower(),
-        headers.get("X-Content-Type-Options", "").lower() == "nosniff",
-        has("Referrer-Policy"),
-        has("Permissions-Policy"),
-        cookie_ok,
+        hsts_ok,
+        csp_ok,
+        frame_ok,
+        value("X-Content-Type-Options").strip().lower() == "nosniff",
+        referrer_ok,
+        permissions_ok,
+        cookies_ok,
     ]
-    return results
 
 
 def grade(score):
@@ -605,35 +660,41 @@ class Handler(BaseHTTPRequestHandler):
                     f"<span class='{tls_css}'>{html.escape(tls_status)}</span>"
                     f"{tls_fix_html}</div>"
                 )
-                spf_found, dmarc_policy = email_checks(
+                spf_status_value, dmarc_policy, dmarc_pct = email_checks(
                     urllib.parse.urlparse(final_url).hostname
                 )
-                spf_status = (
-                    f"{text['pass']} - {text['found']}" if spf_found
-                    else f"{text['fail']} - {text['not_found']}"
-                )
+                spf_found = spf_status_value == "pass"
+                if spf_status_value == "unknown":
+                    spf_status = text["could_not_check"]
+                elif spf_found:
+                    spf_status = f"{text['pass']} - {text['found']}"
+                else:
+                    spf_status = f"{text['fail']} - {text['not_found']}"
                 spf_css = "pass" if spf_found else "fail"
-                spf_fix_html = "" if spf_found else (
+                spf_fix_html = "" if spf_found or spf_status_value == "unknown" else (
                     f"<p class='fix'><strong>{html.escape(text['fix'])}:</strong> "
                     f"{html.escape(text['spf_fix'])}</p>"
                     + email_fix_guide_html("spf", lang)
                 )
-                dmarc_ok = dmarc_policy in {"quarantine", "reject"}
+                dmarc_ok = dmarc_policy in {"quarantine", "reject"} and dmarc_pct == 100
                 if spf_found:
                     score += 10
                 if dmarc_ok:
                     score += 10
-                elif dmarc_policy == "none":
+                elif dmarc_policy in {"none", "quarantine", "reject"}:
                     score += 5
-                dmarc_detail = (
-                    f"p={dmarc_policy}" if dmarc_policy else text["not_found"]
-                )
+                if dmarc_policy == "unknown":
+                    dmarc_detail = text["could_not_check"]
+                elif dmarc_policy:
+                    dmarc_detail = f"p={dmarc_policy}" + (f", pct={dmarc_pct}" if dmarc_pct != 100 else "")
+                else:
+                    dmarc_detail = text["not_found"]
                 dmarc_status = (
                     f"{text['pass']} - {dmarc_detail}" if dmarc_ok
                     else f"{text['fail']} - {dmarc_detail}"
                 )
                 dmarc_css = "pass" if dmarc_ok else "fail"
-                dmarc_fix_html = "" if dmarc_ok else (
+                dmarc_fix_html = "" if dmarc_ok or dmarc_policy == "unknown" else (
                     f"<p class='fix'><strong>{html.escape(text['fix'])}:</strong> "
                     f"{html.escape(text['dmarc_fix'])}</p>"
                     + email_fix_guide_html("dmarc", lang)
@@ -662,7 +723,7 @@ class Handler(BaseHTTPRequestHandler):
                     passed_names.append(text["spf"])
                 else:
                     failed_names.append(text["spf"])
-                if dmarc_policy in ("quarantine", "reject"):
+                if dmarc_ok:
                     passed_names.append(text["dmarc"])
                 else:
                     failed_names.append(text["dmarc"])
@@ -681,7 +742,7 @@ class Handler(BaseHTTPRequestHandler):
                     earned_badges.append(("🍪", text["badge_cookies"]))
                 if days is not None and days > 30:
                     earned_badges.append(("⏳", text["badge_tls"]))
-                if spf_found and dmarc_policy in ("quarantine", "reject"):
+                if spf_found and dmarc_ok:
                     earned_badges.append(("✉️", text["badge_email"]))
                 badges_html = "".join(
                     f"<span class='badge'>{icon} {html.escape(label)}</span>"
