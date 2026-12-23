@@ -4,6 +4,10 @@ A simple English/Japanese website security checker by Ajinkya Pawar.
 
 小さな会社のための、わかりやすいウェブサイト セキュリティ健康診断です。
 
+**Live demo:** https://website-health-check-mu.vercel.app/
+
+Built with Python, HTML, CSS, and JavaScript. Deployed on Vercel.
+
 ## What it checks
 
 - HTTPS
