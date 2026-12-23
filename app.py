@@ -174,6 +174,43 @@ def tls_days_left(hostname):
     except Exception:
         return None
 
+def txt_records(name):
+    """Return public DNS TXT records for a name."""
+    query = urllib.parse.urlencode({"name": name, "type": "TXT"})
+    request = urllib.request.Request(
+        f"https://cloudflare-dns.com/dns-query?{query}",
+        headers={"Accept": "application/dns-json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=6) as response:
+            data = json.load(response)
+    except Exception:
+        return []
+    records = []
+    for answer in data.get("Answer", []):
+        value = answer.get("data", "").replace('" "', "").strip('"')
+        records.append(value)
+    return records
+
+
+def email_checks(hostname):
+    """Return (spf_found, dmarc_policy)."""
+    if not hostname:
+        return False, None
+    domain = hostname[4:] if hostname.startswith("www.") else hostname
+    spf_found = any(
+        record.lower().startswith("v=spf1") for record in txt_records(domain)
+    )
+    policy = None
+    for record in txt_records(f"_dmarc.{domain}"):
+        if record.lower().startswith("v=dmarc1"):
+            for part in record.split(";"):
+                part = part.strip()
+                if part.lower().startswith("p="):
+                    policy = part[2:].strip().lower()
+    return spf_found, policy
+
+
 def run_checks(final_url, headers):
     def has(name):
         return bool(headers.get(name))
@@ -312,15 +349,51 @@ class Handler(BaseHTTPRequestHandler):
                     f"<span class='{tls_css}'>{html.escape(tls_status)}</span>"
                     f"{tls_fix_html}</div>"
                 )
+                spf_found, dmarc_policy = email_checks(
+                    urllib.parse.urlparse(final_url).hostname
+                )
+                spf_status = (
+                    f"{text['pass']} - {text['found']}" if spf_found
+                    else f"{text['fail']} - {text['not_found']}"
+                )
+                spf_css = "pass" if spf_found else "fail"
+                spf_fix_html = "" if spf_found else (
+                    f"<p class='fix'><strong>{html.escape(text['fix'])}:</strong> "
+                    f"{html.escape(text['spf_fix'])}</p>"
+                )
+                dmarc_ok = dmarc_policy in {"quarantine", "reject"}
+                dmarc_detail = (
+                    f"p={dmarc_policy}" if dmarc_policy else text["not_found"]
+                )
+                dmarc_status = (
+                    f"{text['pass']} - {dmarc_detail}" if dmarc_ok
+                    else f"{text['fail']} - {dmarc_detail}"
+                )
+                dmarc_css = "pass" if dmarc_ok else "fail"
+                dmarc_fix_html = "" if dmarc_ok else (
+                    f"<p class='fix'><strong>{html.escape(text['fix'])}:</strong> "
+                    f"{html.escape(text['dmarc_fix'])}</p>"
+                )
+                email_html = (
+                    f"<div class='status-row'><strong>{html.escape(text['spf'])}</strong>"
+                    f"<span class='{spf_css}'>{html.escape(spf_status)}</span>"
+                    f"{spf_fix_html}</div>"
+                    f"<div class='status-row'><strong>{html.escape(text['dmarc'])}</strong>"
+                    f"<span class='{dmarc_css}'>{html.escape(dmarc_status)}</span>"
+                    f"{dmarc_fix_html}</div>"
+                )
                 result_html = f"""
 <section class="result">
 <p class="result-url">{html.escape(text['result_for'])}: {html.escape(final_url)}</p>
 <h2 class="checks-title">{html.escape(text['checks_title'])}</h2>
 {tls_html}
+{email_html}
 {items}
 </section>
 """
-            except Exception:
+            except Exception as error_detail:
+                print("CHECK ERROR:", repr(error_detail))
+                score = None
                 error = TEXT[lang]["error"]
 
         page = render(lang, url, result_html, error, score).encode("utf-8")

@@ -15,6 +15,8 @@ A simple English/Japanese website security checker by Ajinkya Pawar.
 - Permissions Policy
 - Secure cookie flags
 - TLS certificate expiry (days left)
+- SPF email record
+- DMARC email record
 
 It gives a score out of 100, a grade, and simple fix guidance in
 English or Japanese.
@@ -57,7 +59,7 @@ Paid later:
 
 Next technical steps:
 
-- SPF, DKIM, and DMARC checks
+- DKIM check
 - Rate limiting and abuse protection
 - User accounts and database
 - Hosting on a custom domain
