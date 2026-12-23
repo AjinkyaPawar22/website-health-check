@@ -9,6 +9,8 @@ Only safe, public checks are done. This is not a full VAPT scanner.
 import html
 import ipaddress
 import socket
+import ssl
+from datetime import datetime, timezone
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -30,6 +32,10 @@ TEXT = {
         "fix": "How to fix",
         "error": "Please enter a valid public website URL.",
         "free": "Free basic check",
+        "tls": "TLS certificate",
+        "tls_days": "days left",
+        "tls_unknown": "could not check",
+        "tls_fix": "Renew the TLS certificate before it expires.",
     },
     "ja": {
         "title": "ウェブサイト セキュリティ健康診断",
@@ -46,6 +52,10 @@ TEXT = {
         "fix": "直し方",
         "error": "正しい公開ウェブサイトのURLを入力してください。",
         "free": "無料の基本チェック",
+        "tls": "TLS証明書",
+        "tls_days": "日残っています",
+        "tls_unknown": "確認できませんでした",
+        "tls_fix": "期限が切れる前にTLS証明書を更新してください。",
     },
 }
 
@@ -120,6 +130,21 @@ def fetch(url):
         # A 403/404 page still has useful security headers.
         return error.geturl(), error.headers
 
+
+def tls_days_left(hostname):
+    """Return days until the TLS certificate expires, or None."""
+    if not hostname or not is_public_host(hostname):
+        return None
+    context = ssl.create_default_context()
+    try:
+        with socket.create_connection((hostname, 443), timeout=6) as sock:
+            with context.wrap_socket(sock, server_hostname=hostname) as tls_sock:
+                cert = tls_sock.getpeercert()
+        expires = datetime.strptime(cert["notAfter"], "%b %d %H:%M:%S %Y %Z")
+        expires = expires.replace(tzinfo=timezone.utc)
+        return (expires - datetime.now(timezone.utc)).days
+    except Exception:
+        return None
 
 def run_checks(final_url, headers):
     def has(name):
@@ -240,12 +265,32 @@ class Handler(BaseHTTPRequestHandler):
                         f"<li><span class='{css}'>{html.escape(status)}</span> "
                         f"{html.escape(name)}{fix_html}</li>"
                     )
+                days = tls_days_left(urllib.parse.urlparse(final_url).hostname)
+                if days is None:
+                    tls_status = text["tls_unknown"]
+                    tls_css = "fail"
+                    tls_fix_html = ""
+                elif days > 30:
+                    tls_status = f"{text['pass']} - {days} {text['tls_days']}"
+                    tls_css = "pass"
+                    tls_fix_html = ""
+                else:
+                    tls_status = f"{text['fail']} - {days} {text['tls_days']}"
+                    tls_css = "fail"
+                    tls_fix_html = (
+                        f"<br><small>{html.escape(text['fix'])}: "
+                        f"{html.escape(text['tls_fix'])}</small>"
+                    )
+                tls_html = (
+                    f"<p><span class='{tls_css}'>{html.escape(tls_status)}</span> "
+                    f"{html.escape(text['tls'])}{tls_fix_html}</p>"
+)
                 result_html = f"""
 <hr>
 <p>{html.escape(text['result_for'])}: {html.escape(final_url)}</p>
 <p class="score">{score}/100</p>
 <p>{html.escape(text['grade'])}: <strong>{grade(score)}</strong></p>
-<ul>{items}</ul>
+{tls_html}<ul>{items}</ul>
 """
             except Exception:
                 error = TEXT[lang]["error"]

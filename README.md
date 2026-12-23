@@ -14,6 +14,7 @@ A simple English/Japanese website security checker by Ajinkya Pawar.
 - Referrer Policy
 - Permissions Policy
 - Secure cookie flags
+- TLS certificate expiry (days left)
 
 It gives a score out of 100, a grade, and simple fix guidance in
 English or Japanese.
@@ -56,7 +57,6 @@ Paid later:
 
 Next technical steps:
 
-- TLS certificate expiry
 - SPF, DKIM, and DMARC checks
 - Rate limiting and abuse protection
 - User accounts and database
