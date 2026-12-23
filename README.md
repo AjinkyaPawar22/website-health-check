@@ -20,6 +20,8 @@ A simple English/Japanese website security checker by Ajinkya Pawar.
 
 It gives a score out of 100, a grade, and simple fix guidance in
 English or Japanese.
+Score: website checks 70 points, TLS certificate 10 points, and
+email checks (SPF and DMARC) 20 points.
 
 This is a basic public-settings check. It is not a full VAPT scan.
 Only check a website you own or have permission to check.

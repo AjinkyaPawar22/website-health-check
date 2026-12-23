@@ -50,7 +50,7 @@ TEXT = {
         "no_login": "No login needed",
         "checks_title": "Security checks",
         "your_score": "Your score",
-        "score_caption": "Eight basic public checks. One clear score.",
+        "score_caption": "Website, TLS, and email checks. One clear score.",
         "checking": "Checking...",
     },
     "ja": {
@@ -82,35 +82,35 @@ TEXT = {
         "no_login": "ログイン不要",
         "checks_title": "セキュリティチェック",
         "your_score": "あなたのスコア",
-        "score_caption": "8つの基本チェック。わかりやすいスコア。",
+        "score_caption": "ウェブサイト、TLS、メールチェック。わかりやすいスコア。",
         "checking": "確認中...",
     },
 }
 
 # name_en, name_ja, points, fix_en, fix_ja
 CHECKS = [
-    ("HTTPS is used", "HTTPSを使っている", 20,
+    ("HTTPS is used", "HTTPSを使っている", 15,
      "Use HTTPS for the whole website and redirect HTTP to HTTPS.",
      "ウェブサイト全体でHTTPSを使い、HTTPからHTTPSへ転送してください。"),
-    ("HSTS header", "HSTSヘッダー", 15,
+    ("HSTS header", "HSTSヘッダー", 10,
      "Add Strict-Transport-Security so browsers always use HTTPS.",
      "ブラウザが常にHTTPSを使うよう、Strict-Transport-Securityを追加してください。"),
-    ("Content Security Policy", "Content Security Policy", 20,
+    ("Content Security Policy", "Content Security Policy", 15,
      "Add a Content-Security-Policy header to reduce XSS risk.",
      "XSSのリスクを減らすため、Content-Security-Policyヘッダーを追加してください。"),
-    ("Clickjacking protection", "クリックジャッキング対策", 10,
+    ("Clickjacking protection", "クリックジャッキング対策", 8,
      "Add X-Frame-Options or CSP frame-ancestors.",
      "X-Frame-Options、またはCSPのframe-ancestorsを追加してください。"),
-    ("MIME sniffing protection", "MIMEスニッフィング対策", 10,
+    ("MIME sniffing protection", "MIMEスニッフィング対策", 7,
      "Add X-Content-Type-Options: nosniff.",
      "X-Content-Type-Options: nosniff を追加してください。"),
-    ("Referrer Policy", "Referrer Policy", 10,
+    ("Referrer Policy", "Referrer Policy", 7,
      "Add Referrer-Policy: strict-origin-when-cross-origin.",
      "Referrer-Policy: strict-origin-when-cross-origin を追加してください。"),
-    ("Permissions Policy", "Permissions Policy", 5,
+    ("Permissions Policy", "Permissions Policy", 3,
      "Add Permissions-Policy to limit camera, microphone, and location.",
      "カメラ、マイク、位置情報を制限するため、Permissions-Policyを追加してください。"),
-    ("Secure cookie flags", "安全なCookie設定", 10,
+    ("Secure cookie flags", "安全なCookie設定", 5,
      "Set Secure, HttpOnly, and SameSite on session cookies.",
      "セッションCookieにSecure、HttpOnly、SameSiteを設定してください。"),
 ]
@@ -329,6 +329,10 @@ class Handler(BaseHTTPRequestHandler):
                         f"<span class='{css}'>{html.escape(status)}</span>{fix_html}</article>"
                     )
                 days = tls_days_left(urllib.parse.urlparse(final_url).hostname)
+                if days is not None and days > 30:
+                    score += 10
+                elif days is not None and days > 0:
+                    score += 5
                 if days is None:
                     tls_status = text["tls_unknown"]
                     tls_css = "fail"
@@ -362,6 +366,12 @@ class Handler(BaseHTTPRequestHandler):
                     f"{html.escape(text['spf_fix'])}</p>"
                 )
                 dmarc_ok = dmarc_policy in {"quarantine", "reject"}
+                if spf_found:
+                    score += 10
+                if dmarc_ok:
+                    score += 10
+                elif dmarc_policy == "none":
+                    score += 5
                 dmarc_detail = (
                     f"p={dmarc_policy}" if dmarc_policy else text["not_found"]
                 )
