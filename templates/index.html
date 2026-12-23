@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="{{LANG}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<main>
+<header class="topbar">
+  <div class="brand">HealthCheck <span>/ Security</span></div>
+  <nav class="lang-switch" aria-label="Language">
+    <a class="{{EN_ACTIVE}}" href="/?lang=en&url={{URL_ENCODED}}">English</a>
+    <a class="{{JA_ACTIVE}}" href="/?lang=ja&url={{URL_ENCODED}}">日本語</a>
+  </nav>
+</header>
+<div class="layout">
+<section>
+  <div class="eyebrow">{{FREE}}</div>
+  <h1>{{TITLE}}</h1>
+  <p class="subtitle">{{SUBTITLE}}</p>
+  <form id="check-form" method="get">
+    <input type="hidden" name="lang" value="{{LANG}}">
+    <input class="url-input" id="url" name="url" value="{{URL}}"
+      placeholder="example.com" aria-label="{{URL_LABEL}}" required>
+    <div class="form-row">
+      <label for="url">{{URL_LABEL}}</label>
+      <p>{{NOTE}}</p>
+    </div>
+    <div class="form-row">
+      <label>{{SAFE_PUBLIC}}</label>
+      <p>{{NO_LOGIN}} · EN / 日本語</p>
+    </div>
+    <button id="check-button" type="submit" data-checking="{{CHECKING}}">{{BUTTON}}</button>
+  </form>
+  {{ERROR_HTML}}
+</section>
+<aside class="visual" aria-label="{{YOUR_SCORE}}">
+  <div class="ring-wrap">
+    <span class="tick top">HTTPS</span><span class="tick right">TLS</span>
+    <span class="tick bottom">HEADERS</span><span class="tick left">COOKIES</span>
+    <div class="ring" style="--score:{{SCORE_PERCENT}}"></div>
+    <div class="ring-inner"><div class="ring-centre">
+      <small>{{YOUR_SCORE}}</small>
+      <strong data-score="{{SCORE_PERCENT}}">{{SCORE_VALUE}}</strong>
+      <span>{{GRADE_LABEL}} {{GRADE_VALUE}}</span>
+    </div></div>
+  </div>
+  <p class="caption">{{SCORE_CAPTION}}</p>
+</aside>
+</div>
+{{RESULT_HTML}}
+</main>
+<script src="/static/app.js" defer></script>
+</body>
+</html>

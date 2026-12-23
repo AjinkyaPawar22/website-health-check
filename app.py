@@ -7,10 +7,14 @@ Only safe, public checks are done. This is not a full VAPT scanner.
 """
 
 import html
+import json
 import ipaddress
 import socket
 import ssl
 from datetime import datetime, timezone
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -36,6 +40,18 @@ TEXT = {
         "tls_days": "days left",
         "tls_unknown": "could not check",
         "tls_fix": "Renew the TLS certificate before it expires.",
+        "spf": "SPF email record",
+        "spf_fix": "Add an SPF TXT record that lists servers allowed to send your email.",
+        "dmarc": "DMARC email record",
+        "dmarc_fix": "Add a DMARC TXT record at _dmarc and move to p=quarantine or p=reject.",
+        "found": "found",
+        "not_found": "not found",
+        "safe_public": "Safe public checks only",
+        "no_login": "No login needed",
+        "checks_title": "Security checks",
+        "your_score": "Your score",
+        "score_caption": "Eight basic public checks. One clear score.",
+        "checking": "Checking...",
     },
     "ja": {
         "title": "ウェブサイト セキュリティ健康診断",
@@ -56,6 +72,18 @@ TEXT = {
         "tls_days": "日残っています",
         "tls_unknown": "確認できませんでした",
         "tls_fix": "期限が切れる前にTLS証明書を更新してください。",
+        "spf": "SPFメールレコード",
+        "spf_fix": "メール送信を許可するサーバーを示すSPF TXTレコードを追加してください。",
+        "dmarc": "DMARCメールレコード",
+        "dmarc_fix": "_dmarcにDMARC TXTレコードを追加し、p=quarantineまたはp=rejectにしてください。",
+        "found": "見つかりました",
+        "not_found": "見つかりません",
+        "safe_public": "公開設定だけを安全に確認",
+        "no_login": "ログイン不要",
+        "checks_title": "セキュリティチェック",
+        "your_score": "あなたのスコア",
+        "score_caption": "8つの基本チェック。わかりやすいスコア。",
+        "checking": "確認中...",
     },
 }
 
@@ -182,59 +210,56 @@ def grade(score):
     return "F"
 
 
-def render(lang, url="", result_html="", error=""):
+def render(lang, url="", result_html="", error="", score=None):
     text = TEXT[lang]
-    other = "ja" if lang == "en" else "en"
-    other_label = "日本語" if lang == "en" else "English"
-    safe_url = html.escape(url, quote=True)
-    error_html = f'<p class="error">{html.escape(error)}</p>' if error else ""
+    template = (BASE_DIR / "templates" / "index.html").read_text(encoding="utf-8")
+    values = {
+        "LANG": lang,
+        "TITLE": html.escape(text["title"]),
+        "FREE": html.escape(text["free"]),
+        "SUBTITLE": html.escape(text["subtitle"]),
+        "URL_LABEL": html.escape(text["url_label"]),
+        "NOTE": html.escape(text["note"]),
+        "SAFE_PUBLIC": html.escape(text["safe_public"]),
+        "NO_LOGIN": html.escape(text["no_login"]),
+        "BUTTON": html.escape(text["button"]),
+        "CHECKING": html.escape(text["checking"], quote=True),
+        "YOUR_SCORE": html.escape(text["your_score"]),
+        "GRADE_LABEL": html.escape(text["grade"]),
+        "SCORE_CAPTION": html.escape(text["score_caption"]),
+        "URL": html.escape(url, quote=True),
+        "URL_ENCODED": urllib.parse.quote(url),
+        "EN_ACTIVE": "active" if lang == "en" else "",
+        "JA_ACTIVE": "active" if lang == "ja" else "",
+        "ERROR_HTML": f'<p class="error">{html.escape(error)}</p>' if error else "",
+        "RESULT_HTML": result_html,
+        "SCORE_VALUE": "—" if score is None else str(score),
+        "SCORE_PERCENT": "0" if score is None else str(score),
+        "GRADE_VALUE": "" if score is None else grade(score),
+    }
+    for key, value in values.items():
+        template = template.replace("{{" + key + "}}", value)
+    return template
 
-    return f"""<!doctype html>
-<html lang="{lang}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{html.escape(text['title'])}</title>
-<style>
-body {{ font-family: Arial, sans-serif; margin: 0; background: #f3f6fb; color: #17233b; }}
-main {{ max-width: 860px; margin: 40px auto; padding: 24px; }}
-.card {{ background: white; border-radius: 18px; padding: 28px; box-shadow: 0 8px 30px #0001; }}
-.lang {{ float: right; }}
-input {{ width: 72%; padding: 14px; font-size: 16px; border: 1px solid #cbd5e1; border-radius: 10px; }}
-button {{ padding: 14px 20px; font-size: 16px; border: 0; border-radius: 10px; background: #2563eb; color: white; cursor: pointer; }}
-.score {{ font-size: 48px; font-weight: bold; }}
-.pass {{ color: #15803d; font-weight: bold; }}
-.fail {{ color: #b91c1c; font-weight: bold; }}
-.error {{ color: #b91c1c; }}
-li {{ margin: 14px 0; }}
-small {{ color: #64748b; }}
-</style>
-</head>
-<body>
-<main>
-<section class="card">
-<a class="lang" href="/?lang={other}&url={urllib.parse.quote(url)}">{other_label}</a>
-<p><strong>{html.escape(text['free'])}</strong></p>
-<h1>{html.escape(text['title'])}</h1>
-<p>{html.escape(text['subtitle'])}</p>
-<form method="get">
-<input type="hidden" name="lang" value="{lang}">
-<label>{html.escape(text['url_label'])}<br>
-<input name="url" value="{safe_url}" placeholder="https://example.com" required>
-</label>
-<button type="submit">{html.escape(text['button'])}</button>
-</form>
-<p><small>{html.escape(text['note'])}</small></p>
-{error_html}
-{result_html}
-</section>
-</main>
-</body>
-</html>"""
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path.startswith("/static/"):
+            filename = Path(path).name
+            static_file = BASE_DIR / "static" / filename
+            if filename in {"styles.css", "app.js"} and static_file.exists():
+                body = static_file.read_bytes()
+                content_type = "text/css" if filename.endswith(".css") else "text/javascript"
+                self.send_response(200)
+                self.send_header("Content-Type", f"{content_type}; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_error(404)
+            return
         query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         lang = query.get("lang", ["en"])[0]
         if lang not in TEXT:
@@ -242,6 +267,7 @@ class Handler(BaseHTTPRequestHandler):
         url = query.get("url", [""])[0].strip()
         result_html = ""
         error = ""
+        score = None
 
         if url:
             try:
@@ -258,12 +284,12 @@ class Handler(BaseHTTPRequestHandler):
                     status = text["pass"] if passed else text["fail"]
                     css = "pass" if passed else "fail"
                     fix_html = "" if passed else (
-                        f"<br><small>{html.escape(text['fix'])}: "
-                        f"{html.escape(fix)}</small>"
+                        f"<p class='fix'><strong>{html.escape(text['fix'])}:</strong> "
+                        f"{html.escape(fix)}</p>"
                     )
                     items += (
-                        f"<li><span class='{css}'>{html.escape(status)}</span> "
-                        f"{html.escape(name)}{fix_html}</li>"
+                        f"<article class='check'><strong>{html.escape(name)}</strong>"
+                        f"<span class='{css}'>{html.escape(status)}</span>{fix_html}</article>"
                     )
                 days = tls_days_left(urllib.parse.urlparse(final_url).hostname)
                 if days is None:
@@ -278,24 +304,26 @@ class Handler(BaseHTTPRequestHandler):
                     tls_status = f"{text['fail']} - {days} {text['tls_days']}"
                     tls_css = "fail"
                     tls_fix_html = (
-                        f"<br><small>{html.escape(text['fix'])}: "
-                        f"{html.escape(text['tls_fix'])}</small>"
+                        f"<p class='fix'><strong>{html.escape(text['fix'])}:</strong> "
+                        f"{html.escape(text['tls_fix'])}</p>"
                     )
                 tls_html = (
-                    f"<p><span class='{tls_css}'>{html.escape(tls_status)}</span> "
-                    f"{html.escape(text['tls'])}{tls_fix_html}</p>"
-)
+                    f"<div class='status-row'><strong>{html.escape(text['tls'])}</strong>"
+                    f"<span class='{tls_css}'>{html.escape(tls_status)}</span>"
+                    f"{tls_fix_html}</div>"
+                )
                 result_html = f"""
-<hr>
-<p>{html.escape(text['result_for'])}: {html.escape(final_url)}</p>
-<p class="score">{score}/100</p>
-<p>{html.escape(text['grade'])}: <strong>{grade(score)}</strong></p>
-{tls_html}<ul>{items}</ul>
+<section class="result">
+<p class="result-url">{html.escape(text['result_for'])}: {html.escape(final_url)}</p>
+<h2 class="checks-title">{html.escape(text['checks_title'])}</h2>
+{tls_html}
+{items}
+</section>
 """
             except Exception:
                 error = TEXT[lang]["error"]
 
-        page = render(lang, url, result_html, error).encode("utf-8")
+        page = render(lang, url, result_html, error, score).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(page)))
