@@ -88,6 +88,28 @@ TEXT = {
         "badge_tls": "TLS Timer",
         "badge_email": "Email Shield",
         "scan_steps": "Waking the shield|Checking HTTPS|Reading headers|Testing cookies|Checking TLS|Checking email DNS|Making your score",
+        "consultant_title": "Mini Consultant Report",
+        "risk_level": "Risk level",
+        "risk_low": "Low",
+        "risk_medium": "Medium",
+        "risk_high": "High",
+        "business_impact": "Business impact",
+        "impact_low": "Basic public settings look healthy. Keep monitoring so small changes do not become problems.",
+        "impact_medium": "Some public settings can hurt trust, email delivery, or visitor safety if left unfixed.",
+        "impact_high": "Important basics are missing. Fix these before spending on ads or new features.",
+        "this_week": "Fix this week",
+        "this_month": "Fix this month",
+        "week_none": "No urgent fix. Recheck after website or email changes.",
+        "month_none": "Plan monthly checks and keep TLS renewal automatic.",
+        "month_email": "Move DMARC from p=none to p=quarantine, then p=reject when real email passes.",
+        "month_general": "Retest after fixes, save the report, and schedule the next check.",
+        "effort_owner": "Effort / owner",
+        "effort_easy": "Easy",
+        "effort_medium": "Medium",
+        "owner_dev": "website developer",
+        "owner_email": "email / DNS admin",
+        "owner_owner": "business owner",
+        "standards": "Standards",
         "meta_description": "Free English and Japanese website security health check for small businesses: HTTPS, headers, cookies, TLS, SPF and DMARC with simple fix guides.",
         "test_first": "Test on a staging site first. Back up before changing server settings.",
     },
@@ -152,6 +174,28 @@ TEXT = {
         "badge_tls": "TLSタイマー",
         "badge_email": "メールシールド",
         "scan_steps": "シールドを起こしています|HTTPSを確認中|ヘッダーを読んでいます|Cookieを確認中|TLSを確認中|メールDNSを確認中|スコアを作っています",
+        "consultant_title": "ミニコンサルタント レポート",
+        "risk_level": "リスクレベル",
+        "risk_low": "低",
+        "risk_medium": "中",
+        "risk_high": "高",
+        "business_impact": "ビジネスへの影響",
+        "impact_low": "基本的な公開設定は良好です。小さな変更が問題にならないよう、確認を続けてください。",
+        "impact_medium": "一部の公開設定は、直さないと信頼、メール配送、訪問者の安全に影響する可能性があります。",
+        "impact_high": "重要な基本設定が不足しています。広告や新機能の前に、まず直してください。",
+        "this_week": "今週直す",
+        "this_month": "今月直す",
+        "week_none": "緊急の修正はありません。ウェブサイトやメールを変更したら再確認してください。",
+        "month_none": "毎月チェックし、TLS更新を自動にしてください。",
+        "month_email": "DMARCをp=noneからp=quarantineへ進め、正しいメールが通ったらp=rejectにしてください。",
+        "month_general": "修正後に再テストし、レポートを保存して、次回チェックを予定してください。",
+        "effort_owner": "作業量 / 担当",
+        "effort_easy": "簡単",
+        "effort_medium": "中くらい",
+        "owner_dev": "ウェブサイト開発者",
+        "owner_email": "メール / DNS管理者",
+        "owner_owner": "事業オーナー",
+        "standards": "基準",
         "meta_description": "小さな会社のための英語・日本語ウェブサイト セキュリティ健康診断。HTTPS、ヘッダー、Cookie、TLS、SPF、DMARCとわかりやすい直し方。",
         "test_first": "まずテスト環境で確認してください。サーバー設定を変える前にバックアップしてください。",
     },
@@ -643,6 +687,42 @@ class Handler(BaseHTTPRequestHandler):
                     f"<span class='badge'>{icon} {html.escape(label)}</span>"
                     for icon, label in earned_badges
                 )
+                if score >= 85:
+                    risk_key = "low"
+                elif score >= 60:
+                    risk_key = "medium"
+                else:
+                    risk_key = "high"
+                week_items = failed_names[:3]
+                week_html = "".join(f"<li>{html.escape(name)}</li>" for name in week_items)
+                if not week_html:
+                    week_html = f"<li>{html.escape(text['week_none'])}</li>"
+                if not failed_names:
+                    month_text = text["month_none"]
+                elif text["spf"] in failed_names or text["dmarc"] in failed_names:
+                    month_text = text["month_email"]
+                else:
+                    month_text = text["month_general"]
+                if text["spf"] in failed_names or text["dmarc"] in failed_names:
+                    effort_owner = f"{text['effort_easy']} / {text['owner_email']}"
+                elif failed_names:
+                    effort_owner = f"{text['effort_medium']} / {text['owner_dev']}"
+                else:
+                    effort_owner = f"{text['effort_easy']} / {text['owner_owner']}"
+                consultant_html = f"""
+  <section class="consultant">
+    <div class="consultant-head">
+      <strong>🧭 {html.escape(text['consultant_title'])}</strong>
+      <span class="risk risk-{risk_key}">{html.escape(text['risk_level'])}: {html.escape(text[f'risk_{risk_key}'])}</span>
+    </div>
+    <p><b>{html.escape(text['business_impact'])}:</b> {html.escape(text[f'impact_{risk_key}'])}</p>
+    <div class="consultant-grid">
+      <div><b>{html.escape(text['this_week'])}</b><ol>{week_html}</ol></div>
+      <div><b>{html.escape(text['this_month'])}</b><p>{html.escape(month_text)}</p></div>
+      <div><b>{html.escape(text['effort_owner'])}</b><p>{html.escape(effort_owner)}</p></div>
+      <div><b>{html.escape(text['standards'])}</b><p>OWASP A05 Security Misconfiguration<br>ISO/IEC 27001 A.8.26</p></div>
+    </div>
+  </section>"""
                 summary_html = f"""
 <div class="summary-card">
   <div class="summary-chips">
@@ -654,6 +734,7 @@ class Handler(BaseHTTPRequestHandler):
     <p>{html.escape(verdict)}</p>
     {f"<div class='badges'><span>{html.escape(text['badges'])}</span>{badges_html}</div>" if badges_html else ""}
   </div>
+  {consultant_html}
   <div class="summary-main">
     <strong>{html.escape(text['top_fixes'] if failed_names else text['all_passed'])}</strong>
     {f'<ol class="top-fixes">{top_fixes}</ol>' if failed_names else ''}
